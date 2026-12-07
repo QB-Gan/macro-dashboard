@@ -1,0 +1,20 @@
+{
+  "name": "宏观流动性顺势看板",
+  "short_name": "流动性看板",
+  "description": "宏观流动性、产业周期、黄金定价锚与 BTC/MSTR/MSTZ 顺势交易看板",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0b0f17",
+  "background_color": "#0b0f17",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

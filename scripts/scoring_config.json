@@ -1,0 +1,72 @@
+{
+  "version": "1.0.0",
+  "description": "Transparent scoring weights and threshold rules for the Macro Liquidity & Industry Cycle Trend-Following Dashboard.",
+  "thermometer": {
+    "weights": {
+      "net_liquidity": 0.35,
+      "hy_oas": 0.25,
+      "dxy_us10y": 0.20,
+      "stablecoin_vix": 0.20
+    },
+    "lights": {
+      "green_min": 65,
+      "yellow_min": 35
+    },
+    "regime_labels": {
+      "green": {
+        "label": "流动性扩张顺风",
+        "advice": "宏观总闸开启，风险资产赔率与胜率占优，适合围绕主线（纳指/半导体/BTC/黄金）右侧顺势加仓。"
+      },
+      "yellow": {
+        "label": "流动性中性分化",
+        "advice": "宏观流动性方向偏中性或指标分化，精选高景气产业周期（半导体/黄金），严控杠杆与追高仓位。"
+      },
+      "red": {
+        "label": "流动性收紧警戒",
+        "advice": "流动性收缩或信用利差/波动压力抬头，优先降杠杆防守，警惕高估值及高 mNAV 资产回撤。"
+      }
+    },
+    "rules": {
+      "net_liquidity": {
+        "weight_4w_mom": 0.60,
+        "weight_13w_mom": 0.40,
+        "pct_4w_bull": 2.5,
+        "pct_4w_bear": -2.5,
+        "pct_13w_bull": 5.0,
+        "pct_13w_bear": -5.0
+      },
+      "hy_oas": {
+        "level_very_loose": 2.8,
+        "level_loose": 3.5,
+        "level_neutral": 4.5,
+        "level_tight": 5.5,
+        "change_4w_penalty_scale": 25.0
+      },
+      "dxy_us10y": {
+        "dxy_weight": 0.50,
+        "us10y_weight": 0.50,
+        "dxy_4w_bull": -2.5,
+        "dxy_4w_bear": 2.5,
+        "us10y_low": 3.75,
+        "us10y_high": 4.85,
+        "us10y_4w_penalty_scale": 35.0
+      },
+      "stablecoin_vix": {
+        "stablecoin_weight": 0.55,
+        "vix_weight": 0.45,
+        "stablecoin_30d_bull": 4.0,
+        "stablecoin_30d_bear": -2.0,
+        "vix_calm": 13.0,
+        "vix_elevated": 22.0,
+        "vix_stress": 32.0
+      }
+    }
+  },
+  "mstz_rules": {
+    "mnav_high": 2.2,
+    "mnav_extreme": 2.8,
+    "mnav_low": 1.3,
+    "rv20_high": 95.0,
+    "rv20_medium": 65.0
+  }
+}

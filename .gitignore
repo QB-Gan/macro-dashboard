@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+*.local
+.env
+.env.*
+.wrangler/
+__pycache__/
+*.pyc
+.pytest_cache/
