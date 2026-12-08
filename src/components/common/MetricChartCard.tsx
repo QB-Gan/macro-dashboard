@@ -293,11 +293,13 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
         zeroSplitColors && chartType === 'line'
           ? {
               show: false,
+              seriesIndex: 0,
               dimension: 1,
               pieces: [
-                { gte: 0, color: '#10b981' },
-                { lt: 0, color: '#f43f5e' },
+                { min: -20, max: 0, color: '#f43f5e' },
+                { min: 0, max: 20, color: '#10b981' },
               ],
+              outOfRange: { color: '#10b981' },
             }
           : undefined,
       legend:
@@ -382,8 +384,6 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
                     ],
                   },
                 }
-              : zeroSplitColors
-              ? { opacity: 0.14 }
               : undefined,
           markLine:
             markLineData.length > 0
@@ -393,19 +393,27 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
                   data: markLineData,
                 }
               : undefined,
-          markArea:
-            markAreaData.length > 0
-              ? {
+        },
+        ...(markAreaData.length > 0
+          ? [
+              {
+                name: 'NBER 衰退期',
+                type: 'line' as const,
+                data: [],
+                silent: true,
+                tooltip: { show: false },
+                markArea: {
                   silent: true,
                   itemStyle: {
                     color: isDark
-                      ? 'rgba(148, 163, 184, 0.16)'
-                      : 'rgba(100, 116, 139, 0.14)',
+                      ? 'rgba(148, 163, 184, 0.18)'
+                      : 'rgba(100, 116, 139, 0.16)',
                   },
                   data: markAreaData,
-                }
-              : undefined,
-        },
+                },
+              },
+            ]
+          : []),
         ...maSeriesList,
       ],
     };
