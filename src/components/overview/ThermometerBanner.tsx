@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, Info } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Info } from 'lucide-react';
 import { ThermometerData } from '../../types/dashboard';
 import { getLightDotClasses, getToneBadgeClasses } from '../../utils/format';
 import { TrafficBadge } from '../common/TrafficBadge';
@@ -13,6 +13,8 @@ export const ThermometerBanner: React.FC<ThermometerBannerProps> = ({
 }) => {
   const [showBreakdown, setShowBreakdown] = useState(true);
   const clampedScore = Math.max(0, Math.min(100, thermometer.score));
+  const penaltyTotal = thermometer.penalty_total ?? 0;
+  const adjustments = thermometer.adjustments ?? [];
 
   return (
     <section className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#131a26] sm:p-5">
@@ -39,6 +41,12 @@ export const ThermometerBanner: React.FC<ThermometerBannerProps> = ({
                 size="md"
                 pulse
               />
+              {penaltyTotal > 0 && thermometer.base_score !== undefined && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-600 tabular-nums dark:text-rose-400">
+                  <AlertTriangle className="h-3 w-3" />
+                  基础 {thermometer.base_score} − 压力扣分 {penaltyTotal}
+                </span>
+              )}
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300 sm:text-sm">
               {thermometer.regime_advice}
@@ -90,46 +98,87 @@ export const ThermometerBanner: React.FC<ThermometerBannerProps> = ({
         </div>
       </div>
 
-      {/* Expandable 4-component breakdown */}
+      {/* Expandable 4-component breakdown + non-symmetric overlay penalties */}
       {showBreakdown && (
-        <div className="mt-4 grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-4 dark:border-slate-800/80 sm:grid-cols-2 xl:grid-cols-4">
-          {thermometer.components.map((comp) => (
-            <div
-              key={comp.id}
-              className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-[#0e141f]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  {comp.name}
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${getToneBadgeClasses(
-                    comp.signal
-                  )}`}
-                >
+        <div className="mt-4 space-y-2.5 border-t border-slate-100 pt-4 dark:border-slate-800/80">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+            {thermometer.components.map((comp) => (
+              <div
+                key={comp.id}
+                className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-[#0e141f]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    {comp.name}
+                  </span>
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${getLightDotClasses(
+                    className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${getToneBadgeClasses(
                       comp.signal
                     )}`}
-                  />
-                  权重 {comp.weight <= 1 ? Math.round(comp.weight * 100) : comp.weight}%
-                </span>
-              </div>
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${getLightDotClasses(
+                        comp.signal
+                      )}`}
+                    />
+                    权重 {comp.weight <= 1 ? Math.round(comp.weight * 100) : comp.weight}%
+                  </span>
+                </div>
 
-              <div className="mt-2 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-white">
-                  {comp.value_display}
-                </span>
-                <span className="font-mono text-xs font-semibold text-cyan-600 tabular-nums dark:text-cyan-400">
-                  子分 {comp.score}/100
-                </span>
-              </div>
+                <div className="mt-2 flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-sm font-bold text-slate-900 tabular-nums dark:text-white">
+                    {comp.value_display}
+                  </span>
+                  <span className="font-mono text-xs font-semibold text-cyan-600 tabular-nums dark:text-cyan-400">
+                    子分 {comp.score}/100
+                  </span>
+                </div>
 
-              <p className="mt-1.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                {comp.rule_summary}
-              </p>
+                <p className="mt-1.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                  {comp.rule_summary}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {adjustments.length > 0 && (
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {adjustments.map((adj) => (
+                <div
+                  key={adj.id}
+                  className={`rounded-xl border p-3 ${
+                    adj.active
+                      ? 'border-rose-500/30 bg-rose-500/5 dark:border-rose-500/30 dark:bg-rose-950/20'
+                      : 'border-slate-200/80 bg-slate-50/50 dark:border-slate-800 dark:bg-[#0e141f]/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      非对称风控校正 · {adj.name}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${getToneBadgeClasses(
+                        adj.signal
+                      )}`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${getLightDotClasses(
+                          adj.signal
+                        )}`}
+                      />
+                      {adj.penalty > 0 ? `扣 ${adj.penalty} 分` : '未触发 (0 扣分)'}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 font-mono text-xs font-bold text-slate-900 tabular-nums dark:text-white">
+                    {adj.value_display}
+                  </div>
+                  <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                    {adj.rule_summary}
+                  </p>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
       )}
     </section>

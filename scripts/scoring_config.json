@@ -1,6 +1,6 @@
 {
-  "version": "1.0.0",
-  "description": "Transparent scoring weights and threshold rules for the Macro Liquidity & Industry Cycle Trend-Following Dashboard.",
+  "version": "1.1.0",
+  "description": "Transparent scoring weights, overlay stress penalties, and trend-aware rules for the Macro Liquidity & Industry Cycle Trend-Following Dashboard.",
   "thermometer": {
     "weights": {
       "net_liquidity": 0.35,
@@ -15,15 +15,31 @@
     "regime_labels": {
       "green": {
         "label": "流动性扩张顺风",
-        "advice": "宏观总闸开启，风险资产赔率与胜率占优，适合围绕主线（纳指/半导体/BTC/黄金）右侧顺势加仓。"
+        "advice": "宏观总闸开启，流动性处于扩张顺风，仅围绕已站稳均线的右侧多头主线顺势布局。"
       },
       "yellow": {
         "label": "流动性中性分化",
-        "advice": "宏观流动性方向偏中性或指标分化，精选高景气产业周期（半导体/黄金），严控杠杆与追高仓位。"
+        "advice": "宏观流动性方向中性分化，严控杠杆与仓位，仅关注右侧多头板块，回避空头下跌标的。"
       },
       "red": {
         "label": "流动性收紧警戒",
-        "advice": "流动性收缩或信用利差/波动压力抬头，优先降杠杆防守，警惕高估值及高 mNAV 资产回撤。"
+        "advice": "宏观流动性收紧或前瞻紧缩压力显著，优先现金防守与降杠杆，严禁逆势左侧抄底空头资产。"
+      }
+    },
+    "overlays": {
+      "policy_expectation": {
+        "spread_warn": 0.35,
+        "spread_severe": 0.75,
+        "hike_prob_warn": 50.0,
+        "hike_prob_severe": 80.0,
+        "max_penalty": 10.0
+      },
+      "srf_stress": {
+        "lookback_days": 10,
+        "peak_warn_usd_b": 10.0,
+        "peak_severe_usd_b": 25.0,
+        "rrp_depleted_usd_b": 50.0,
+        "max_penalty": 10.0
       }
     },
     "rules": {

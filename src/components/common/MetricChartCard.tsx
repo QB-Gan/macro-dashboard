@@ -43,6 +43,9 @@ interface MetricChartCardProps {
   defaultExpandedMobile?: boolean;
   lineColor?: string;
   chartType?: 'line' | 'bar';
+  barColorMode?: 'sign' | 'stress';
+  zeroSplitColors?: boolean;
+  recessionBands?: [string, string][];
   referenceLines?: ReferenceLineConfig[];
   overlay?: OverlaySeriesConfig | null;
   movingAverages?: { window: number; label: string; color: string }[];
@@ -63,6 +66,9 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
   defaultExpandedMobile = false,
   lineColor = '#06b6d4',
   chartType = 'line',
+  barColorMode = 'sign',
+  zeroSplitColors = false,
+  recessionBands = [],
   referenceLines = [],
   overlay = null,
   movingAverages = [],
@@ -218,6 +224,33 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
     const dates = filtered.map(([d]) => d);
     const values = filtered.map(([, v]) => v);
     const unit = metric?.unit || series?.unit || '';
+    const spanYears =
+      dates.length >= 2
+        ? Number(dates[dates.length - 1].slice(0, 4)) - Number(dates[0].slice(0, 4))
+        : 0;
+
+    // Map NBER recession [start, end] bands onto nearest visible category dates
+    const markAreaData: [{ xAxis: string }, { xAxis: string }][] = [];
+    if (recessionBands.length > 0 && dates.length > 1) {
+      const firstDate = dates[0];
+      const lastDate = dates[dates.length - 1];
+      for (const [rStart, rEnd] of recessionBands) {
+        if (rEnd < firstDate || rStart > lastDate) continue;
+        const clampedStart = rStart < firstDate ? firstDate : rStart;
+        const clampedEnd = rEnd > lastDate ? lastDate : rEnd;
+        const sIdx = dates.findIndex((d) => d >= clampedStart);
+        let eIdx = dates.length - 1;
+        for (let i = dates.length - 1; i >= 0; i -= 1) {
+          if (dates[i] <= clampedEnd) {
+            eIdx = i;
+            break;
+          }
+        }
+        if (sIdx !== -1 && eIdx > sIdx) {
+          markAreaData.push([{ xAxis: dates[sIdx] }, { xAxis: dates[eIdx] }]);
+        }
+      }
+    }
 
     const maSeriesList = movingAverages.map((ma) => ({
       name: ma.label,
@@ -256,6 +289,17 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
           lineStyle: { color: isDark ? '#475569' : '#94a3b8', width: 1 },
         },
       },
+      visualMap:
+        zeroSplitColors && chartType === 'line'
+          ? {
+              show: false,
+              dimension: 1,
+              pieces: [
+                { gte: 0, color: '#10b981' },
+                { lt: 0, color: '#f43f5e' },
+              ],
+            }
+          : undefined,
       legend:
         movingAverages.length > 0
           ? {
@@ -280,7 +324,7 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
         axisLabel: {
           color: textColor,
           fontSize: 10,
-          formatter: (val: string) => val.slice(2, 7),
+          formatter: (val: string) => (spanYears >= 12 ? val.slice(0, 4) : val.slice(2, 7)),
         },
       },
       yAxis: {
@@ -290,28 +334,41 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
         axisLabel: {
           color: textColor,
           fontSize: 10,
-          formatter: (v: number) => `${v}${unit === '%' ? '%' : ''}`,
+          formatter: (v: number) => `${v}${unit === '%' ? '%' : unit === '$B' ? 'B' : ''}`,
         },
       },
       series: [
         {
           name: metric?.title ?? series?.label ?? '数值',
           type: chartType,
+          barMaxWidth: chartType === 'bar' ? 8 : undefined,
           data:
             chartType === 'bar'
               ? values.map((v) => ({
                   value: v,
                   itemStyle: {
-                    color: v >= 0 ? '#10b981' : '#f43f5e',
+                    color:
+                      barColorMode === 'stress'
+                        ? v >= 25
+                          ? '#f43f5e'
+                          : v >= 10
+                          ? '#f59e0b'
+                          : '#06b6d4'
+                        : v >= 0
+                        ? '#10b981'
+                        : '#f43f5e',
                     borderRadius: v >= 0 ? [2, 2, 0, 0] : [0, 0, 2, 2],
                   },
                 }))
               : values,
           showSymbol: false,
-          lineStyle: chartType === 'line' ? { width: 2, color: lineColor } : undefined,
-          itemStyle: { color: lineColor },
-          areaStyle:
+          lineStyle:
             chartType === 'line'
+              ? { width: 1.8, ...(zeroSplitColors ? {} : { color: lineColor }) }
+              : undefined,
+          itemStyle: zeroSplitColors ? undefined : { color: lineColor },
+          areaStyle:
+            chartType === 'line' && !zeroSplitColors
               ? {
                   color: {
                     type: 'linear',
@@ -325,6 +382,8 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
                     ],
                   },
                 }
+              : zeroSplitColors
+              ? { opacity: 0.14 }
               : undefined,
           markLine:
             markLineData.length > 0
@@ -332,6 +391,18 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
                   symbol: ['none', 'none'],
                   silent: true,
                   data: markLineData,
+                }
+              : undefined,
+          markArea:
+            markAreaData.length > 0
+              ? {
+                  silent: true,
+                  itemStyle: {
+                    color: isDark
+                      ? 'rgba(148, 163, 184, 0.16)'
+                      : 'rgba(100, 116, 139, 0.14)',
+                  },
+                  data: markAreaData,
                 }
               : undefined,
         },
@@ -346,6 +417,9 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
     series,
     lineColor,
     chartType,
+    barColorMode,
+    zeroSplitColors,
+    recessionBands,
     referenceLines,
     overlay,
     movingAverages,

@@ -80,6 +80,20 @@ const PRESETS: PresetConfig[] = [
     invertRight: false,
     timeframe: '1Y',
   },
+  {
+    label: 'SRF 常备回购 vs ON RRP',
+    leftId: 'macro:srf_daily',
+    rightId: 'macro:rrp',
+    invertRight: false,
+    timeframe: '1Y',
+  },
+  {
+    label: '10Y-2Y 利差 vs SPY',
+    leftId: 'macro:t10y2y',
+    rightId: 'equities:spy',
+    invertRight: false,
+    timeframe: '5Y',
+  },
 ];
 
 export const OverlayLabView: React.FC<OverlayLabViewProps> = ({

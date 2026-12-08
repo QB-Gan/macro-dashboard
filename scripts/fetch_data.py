@@ -51,6 +51,7 @@ SPY_EQUIV_SHARES_B = 85.50
 
 # Rate-change vs percentage-change classification for metrics cards
 DIFF_CHANGE_SERIES = {
+    "srf_daily",
     "hy_oas",
     "us10y",
     "us2y",
@@ -305,6 +306,32 @@ def fetch_fred_series(series_id: str) -> list[tuple[str, float]]:
     if not out:
         raise ValueError(f"FRED {series_id} had zero valid numeric rows")
     return out
+
+
+def fetch_nyfed_srf(last_n: int = 500) -> list[tuple[str, float]]:
+    """Fetch official New York Fed Standing Repo Facility (Repo) daily accepted total ($B)."""
+    url = f"https://markets.newyorkfed.org/api/rp/repo/all/results/last/{last_n}.json"
+    raw = http_get(url, timeout=20, retries=1, user_agent=None).decode("utf-8", errors="replace")
+    payload = json.loads(raw)
+    ops = payload.get("repo", {}).get("operations") or []
+    if not ops:
+        raise ValueError("NY Fed Repo API returned empty operations")
+    by_day: dict[str, float] = {}
+    for op in ops:
+        if str(op.get("operationType") or "").lower() != "repo":
+            continue
+        d_str = str(op.get("operationDate") or "").strip()[:10]
+        if len(d_str) != 10:
+            continue
+        try:
+            amt_b = float(op.get("totalAmtAccepted") or 0.0) / 1e9
+            if math.isfinite(amt_b) and amt_b >= 0:
+                by_day[d_str] = by_day.get(d_str, 0.0) + amt_b
+        except (TypeError, ValueError):
+            continue
+    if not by_day:
+        raise ValueError("NY Fed Repo API yielded zero valid daily rows")
+    return sorted((d, round(v, 3)) for d, v in by_day.items())
 
 
 def fetch_yahoo_series(symbol: str, range_str: str = "10y") -> tuple[list[tuple[str, float]], dict[str, Any]]:
@@ -1076,10 +1103,163 @@ def score_to_light(score: float, green_min: float = 65.0, yellow_min: float = 35
     return "red"
 
 
+def compute_recession_bands(
+    usrec_raw: list[tuple[str, float]],
+    min_date: str = "1976-01-01",
+) -> list[list[str]]:
+    """Convert FRED USREC (0/1 monthly) into contiguous [start_date, end_date] spans."""
+    if not usrec_raw:
+        return []
+    rows = sorted((d[:10], float(v)) for d, v in usrec_raw if d[:10] >= min_date)
+    bands: list[list[str]] = []
+    start: str | None = None
+    last_in: str | None = None
+    for d_str, val in rows:
+        is_rec = val >= 0.5
+        if is_rec:
+            if start is None:
+                start = d_str
+            last_in = d_str
+        else:
+            if start is not None and last_in is not None:
+                bands.append([start, d_str])
+                start = None
+                last_in = None
+    if start is not None and last_in is not None:
+        bands.append([start, last_in])
+    return bands
+
+
+def compute_srf_summary(
+    srf_pts: list[list[Any]],
+    rrp_pts: list[list[Any]],
+    config: dict[str, Any],
+) -> dict[str, Any]:
+    srf_cfg = config.get("thermometer", {}).get("overlays", {}).get("srf_stress", {})
+    warn_b = float(srf_cfg.get("peak_warn_usd_b", 10.0))
+    severe_b = float(srf_cfg.get("peak_severe_usd_b", 25.0))
+    rrp_dep = float(srf_cfg.get("rrp_depleted_usd_b", 50.0))
+
+    rrp_latest = round(float(rrp_pts[-1][1]), 2) if rrp_pts else None
+    if not srf_pts:
+        return {
+            "latest_usd_b": None,
+            "latest_date": "",
+            "peak_5d_usd_b": None,
+            "peak_10d_usd_b": None,
+            "peak_20d_usd_b": None,
+            "active_days_20d": 0,
+            "rrp_latest_usd_b": rrp_latest,
+            "rrp_depleted": bool(rrp_latest is not None and rrp_latest < rrp_dep),
+            "status_label": "暂无数据",
+            "status_tone": "neutral",
+        }
+
+    latest_date = str(srf_pts[-1][0])
+    latest_val = round(float(srf_pts[-1][1]), 3)
+    vals_5 = [float(p[1]) for p in srf_pts[-5:]]
+    vals_10 = [float(p[1]) for p in srf_pts[-10:]]
+    vals_20 = [float(p[1]) for p in srf_pts[-20:]]
+    peak_5 = round(max(vals_5), 2)
+    peak_10 = round(max(vals_10), 2)
+    peak_20 = round(max(vals_20), 2)
+    active_days_20 = sum(1 for v in vals_20 if v >= 1.0)
+    rrp_depleted = bool(rrp_latest is not None and rrp_latest < rrp_dep)
+
+    if peak_5 >= severe_b or (peak_10 >= severe_b and rrp_depleted):
+        status_label = "SRF 显著脉冲 · 短端吃紧"
+        status_tone = "red"
+    elif peak_10 >= warn_b or active_days_20 >= 4:
+        status_label = "短端资金脉冲 · 留意波动"
+        status_tone = "yellow"
+    else:
+        status_label = "短端资金面平稳"
+        status_tone = "green"
+
+    return {
+        "latest_usd_b": latest_val,
+        "latest_date": latest_date,
+        "peak_5d_usd_b": peak_5,
+        "peak_10d_usd_b": peak_10,
+        "peak_20d_usd_b": peak_20,
+        "active_days_20d": active_days_20,
+        "rrp_latest_usd_b": rrp_latest,
+        "rrp_depleted": rrp_depleted,
+        "status_label": status_label,
+        "status_tone": status_tone,
+    }
+
+
+def build_trend_aware_advice(
+    overall_light: str,
+    matrix: dict[str, dict[str, Any]] | None,
+    adjustments: list[dict[str, Any]],
+) -> str:
+    """Build strictly trend-following advice aligned with actual asset trends (never counter-trend)."""
+    green_assets: list[str] = []
+    yellow_assets: list[str] = []
+    label_map = {
+        "equities": "美股/半导体",
+        "gold": "黄金",
+        "crypto": "BTC",
+    }
+    if matrix:
+        for k in ("equities", "gold", "crypto"):
+            card = matrix.get(k)
+            if not card:
+                continue
+            if card.get("light") == "green":
+                green_assets.append(label_map[k])
+            elif card.get("light") == "yellow":
+                yellow_assets.append(label_map[k])
+
+    active_penalties = [a["name"] for a in adjustments if float(a.get("penalty", 0.0)) > 0]
+    pressure_prefix = f"（叠加{' + '.join(active_penalties)}扣分）" if active_penalties else ""
+
+    if overall_light == "red":
+        if green_assets:
+            return (
+                f"宏观流动性偏紧{pressure_prefix}，严控总仓位与杠杆；"
+                f"切勿逆势抄底空头资产，仅可轻仓跟踪少数仍维持右侧多头的方向（{'、'.join(green_assets)}）。"
+            )
+        return (
+            f"宏观流动性偏紧且预期压力未解{pressure_prefix}，当前主要风险资产均处于空头/回调趋势，"
+            "严禁逆势左侧抄底；优先现金防守与降杠杆，耐心等待流动性拐点或均线右侧重新站稳。"
+        )
+
+    if overall_light == "yellow":
+        if green_assets:
+            return (
+                f"宏观流动性中性分化{pressure_prefix}，严控杠杆与追高，"
+                f"仅顺势聚焦右侧多头排列板块（{'、'.join(green_assets)}），严格回避空头下跌标的。"
+            )
+        if yellow_assets:
+            return (
+                f"宏观流动性中性偏弱{pressure_prefix}，暂无明确多头主线（{'、'.join(yellow_assets)}处于震荡），"
+                "切忌逆势抄底空头板块，建议轻仓观望并等待价格右侧站稳均线。"
+            )
+        return (
+            f"宏观流动性中性偏弱{pressure_prefix}，且美股、黄金、加密均处空头/弱势回调，"
+            "严禁逆势接飞刀；以现金防守观望为主，待均线重新转多后再做右侧介入。"
+        )
+
+    # Green light
+    if green_assets:
+        return (
+            f"宏观总闸开启，流动性处于扩张顺风，可围绕当前已形成右侧多头的主线（{'、'.join(green_assets)}）顺势布局。"
+        )
+    return (
+        "宏观流动性已转向宽松顺风，但资产价格尚处筑底修复期，等待核心标的重新站稳 MA20/MA50 形成右侧确认后再分批介入。"
+    )
+
+
 def compute_thermometer(
     macro: dict[str, list[list[Any]]],
     crypto: dict[str, list[list[Any]]],
     config: dict[str, Any],
+    fomc: dict[str, Any] | None = None,
+    srf_summary: dict[str, Any] | None = None,
+    matrix: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     t_cfg = config["thermometer"]
     weights = t_cfg["weights"]
@@ -1194,15 +1374,102 @@ def compute_thermometer(
         sv_score = 50.0
         sv_disp = "N/A"
 
-    total_score = round(
+    base_score = round(
         weights["net_liquidity"] * nl_score
         + weights["hy_oas"] * hy_score
         + weights["dxy_us10y"] * du_score
         + weights["stablecoin_vix"] * sv_score,
         1,
     )
+
+    # Non-symmetric stress overlay penalties (0 when calm, deducts when tightening/funding stress triggers)
+    overlays_cfg = t_cfg.get("overlays") or {}
+    pol_cfg = overlays_cfg.get("policy_expectation") or {}
+    srf_cfg = overlays_cfg.get("srf_stress") or {}
+    adjustments: list[dict[str, Any]] = []
+
+    # Overlay A: Forward policy rate tightening expectation (2Y-DFF spread + Polymarket hike pricing)
+    spread_2y_dff = fomc.get("spread_2y_dff") if fomc else None
+    next_hike_prob: float | None = None
+    if fomc and fomc.get("meetings"):
+        for outcome in fomc["meetings"][0].get("outcomes") or []:
+            if "加息" in str(outcome.get("label") or ""):
+                next_hike_prob = float(outcome.get("probability") or 0.0)
+                break
+
+    pol_max = float(pol_cfg.get("max_penalty", 10.0))
+    sp_warn = float(pol_cfg.get("spread_warn", 0.35))
+    sp_sev = float(pol_cfg.get("spread_severe", 0.75))
+    hk_warn = float(pol_cfg.get("hike_prob_warn", 50.0))
+    hk_sev = float(pol_cfg.get("hike_prob_severe", 80.0))
+
+    sp_pen = 0.0
+    if spread_2y_dff is not None and spread_2y_dff > sp_warn:
+        sp_pen = clamp((spread_2y_dff - sp_warn) / max(0.05, sp_sev - sp_warn), 0.0, 1.0) * (pol_max * 0.6)
+    hk_pen = 0.0
+    if next_hike_prob is not None and next_hike_prob >= hk_warn:
+        hk_pen = clamp((next_hike_prob - hk_warn) / max(5.0, hk_sev - hk_warn), 0.0, 1.0) * (pol_max * 0.4)
+    pol_penalty = round(min(pol_max, sp_pen + hk_pen), 1)
+    pol_parts: list[str] = []
+    if spread_2y_dff is not None:
+        pol_parts.append(f"2Y-DFF {spread_2y_dff:+.2f}%")
+    if next_hike_prob is not None:
+        pol_parts.append(f"下次加息 {next_hike_prob:.1f}%")
+    adjustments.append(
+        {
+            "id": "policy_expectation",
+            "name": "政策利率前瞻收紧",
+            "penalty": pol_penalty,
+            "active": pol_penalty > 0,
+            "value_display": " · ".join(pol_parts) if pol_parts else "N/A",
+            "rule_summary": f"平时不扣分；仅当 2Y-DFF > +{sp_warn:.2f}% 或市场高概率定价加息(>={hk_warn:.0f}%) 时触发扣分（最高 -{pol_max:.0f} 分）。",
+            "signal": "red" if pol_penalty >= 6.0 else ("yellow" if pol_penalty > 0 else "green"),
+        }
+    )
+
+    # Overlay B: NY Fed SRF short-end repo stress + ON RRP buffer depletion
+    srf_max = float(srf_cfg.get("max_penalty", 10.0))
+    srf_warn = float(srf_cfg.get("peak_warn_usd_b", 10.0))
+    srf_sev = float(srf_cfg.get("peak_severe_usd_b", 25.0))
+    srf_peak_5 = srf_summary.get("peak_5d_usd_b") if srf_summary else None
+    srf_peak_10 = srf_summary.get("peak_10d_usd_b") if srf_summary else None
+    rrp_dep = bool(srf_summary.get("rrp_depleted")) if srf_summary else False
+    rrp_val = srf_summary.get("rrp_latest_usd_b") if srf_summary else None
+
+    srf_pen = 0.0
+    if srf_peak_10 is not None and srf_peak_10 >= srf_warn:
+        if srf_peak_10 >= srf_sev:
+            srf_pen = 6.0 if (srf_peak_5 is None or srf_peak_5 < srf_warn) else 8.0
+        else:
+            srf_pen = round(
+                3.0 + 3.0 * clamp((srf_peak_10 - srf_warn) / max(1.0, srf_sev - srf_warn), 0.0, 1.0),
+                1,
+            )
+        if rrp_dep:
+            srf_pen = min(srf_max, srf_pen + 2.0)
+    srf_penalty = round(min(srf_max, srf_pen), 1)
+    srf_disp_parts: list[str] = []
+    if srf_peak_10 is not None:
+        srf_disp_parts.append(f"10D峰值 ${srf_peak_10:.1f}B")
+    if rrp_val is not None:
+        srf_disp_parts.append(f"RRP ${rrp_val:.1f}B")
+    adjustments.append(
+        {
+            "id": "srf_stress",
+            "name": "SRF 短端脉冲预警",
+            "penalty": srf_penalty,
+            "active": srf_penalty > 0,
+            "value_display": " · ".join(srf_disp_parts) if srf_disp_parts else "N/A",
+            "rule_summary": f"非对称风控器：平时为 $0B 不占权重；近10日 SRF 峰值 >=${srf_warn:.0f}B/${srf_sev:.0f}B（叠加 RRP 枯竭）触发扣分（最高 -{srf_max:.0f} 分）。",
+            "signal": "red" if srf_penalty >= 6.0 else ("yellow" if srf_penalty > 0 else "green"),
+        }
+    )
+
+    penalty_total = round(sum(a["penalty"] for a in adjustments), 1)
+    total_score = round(clamp(base_score - penalty_total, 0.0, 100.0), 1)
     overall_light = score_to_light(total_score, green_min, yellow_min)
     regime_info = t_cfg["regime_labels"][overall_light]
+    dynamic_advice = build_trend_aware_advice(overall_light, matrix, adjustments)
 
     components = [
         {
@@ -1245,10 +1512,13 @@ def compute_thermometer(
 
     return {
         "score": total_score,
+        "base_score": base_score,
+        "penalty_total": penalty_total,
         "light": overall_light,
         "regime_label": regime_info["label"],
-        "regime_advice": regime_info["advice"],
+        "regime_advice": dynamic_advice,
         "components": components,
+        "adjustments": adjustments,
     }
 
 
@@ -1655,6 +1925,14 @@ def build_metric_entry(
             tag, tone = "流动性收缩", "red"
         else:
             tag, tone = "流动性平稳", "yellow"
+    elif key == "srf_daily":
+        peak_10 = max(float(p[1]) for p in pts[-10:]) if pts else 0.0
+        if latest_val >= 25.0 or peak_10 >= 25.0:
+            tag, tone = f"近期脉冲峰值 ${peak_10:.1f}B", "red"
+        elif latest_val >= 10.0 or peak_10 >= 10.0:
+            tag, tone = f"短端偏紧 (峰值 ${peak_10:.1f}B)", "yellow"
+        else:
+            tag, tone = "短端资金平稳", "green"
     elif key == "hy_oas":
         if latest_val < 3.5:
             tag, tone = "信用宽松", "green"
@@ -1787,11 +2065,13 @@ def run_pipeline(
         "WALCL",
         "WTREGEN",
         "RRPONTSYD",
+        "RPONTSYD",
         "BAMLH0A0HYM2",
         "DGS10",
         "DGS2",
         "DFF",
         "T10Y2Y",
+        "USREC",
         "NFCI",
         "BOGZ1FL153064486Q",
         "DFII10",
@@ -1823,6 +2103,7 @@ def run_pipeline(
     ]
 
     fred_raw: dict[str, list[tuple[str, float]]] = {}
+    nyfed_srf_raw: list[tuple[str, float]] = []
     yahoo_raw: dict[str, list[tuple[str, float]]] = {}
     multpl_raw: list[tuple[str, float]] = []
     sc_raw: list[tuple[str, float]] = []
@@ -1846,6 +2127,7 @@ def run_pipeline(
     else:
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             fred_futs = {pool.submit(fetch_fred_series, sid): sid for sid in fred_ids}
+            nyfed_srf_fut = pool.submit(fetch_nyfed_srf, 500)
             yahoo_futs = {pool.submit(fetch_yahoo_series, sym, "10y"): sym for sym in yahoo_symbols}
             multpl_fut = pool.submit(fetch_multpl_pe)
             sc_fut = pool.submit(fetch_defillama_stablecoins)
@@ -1859,6 +2141,12 @@ def run_pipeline(
                     ok_sources.append(f"FRED:{sid}")
                 except Exception as exc:  # noqa: BLE001
                     warnings.append(f"FRED:{sid} failed: {exc}")
+
+            try:
+                nyfed_srf_raw = nyfed_srf_fut.result()
+                ok_sources.append("NYFed:SRF")
+            except Exception as exc:  # noqa: BLE001
+                warnings.append(f"NYFed:SRF failed: {exc}")
 
             for fut, sym in yahoo_futs.items():
                 try:
@@ -1921,7 +2209,12 @@ def run_pipeline(
     us10y_pts = clean_points(fred_raw.get("DGS10", []), min_date=min_date_10y, decimals=2)
     us2y_pts = clean_points(fred_raw.get("DGS2", []), min_date=min_date_10y, decimals=2)
     dff_pts = clean_points(fred_raw.get("DFF", []), min_date=min_date_10y, decimals=2)
-    t10y2y_pts = clean_points(fred_raw.get("T10Y2Y", []), min_date=min_date_10y, decimals=2)
+    t10y2y_pts = clean_points(fred_raw.get("T10Y2Y", []), min_date="1976-06-01", decimals=2)
+    recession_bands = compute_recession_bands(fred_raw.get("USREC", []), min_date="1976-01-01")
+    # Standing Repo Facility (SRF): FRED RPONTSYD baseline since launch (2021-07-28) overlaid with NY Fed official daily totals
+    srf_combined_raw: list[tuple[str, float]] = list(fred_raw.get("RPONTSYD", []))
+    srf_combined_raw.extend(nyfed_srf_raw)
+    srf_pts = clean_points(srf_combined_raw, min_date="2021-07-28", decimals=3)
     nfci_pts = clean_points(fred_raw.get("NFCI", []), min_date=min_date_10y, decimals=3)
     household_eq_pts = clean_points(fred_raw.get("BOGZ1FL153064486Q", []), min_date=min_date_35y, decimals=2)
     tips_10y_pts = clean_points(fred_raw.get("DFII10", []), min_date=min_date_10y, decimals=2)
@@ -2002,6 +2295,7 @@ def run_pipeline(
         "walcl": {"label": "美联储总资产 (WALCL)", "unit": "$B", "frequency": "weekly", "source": "FRED WALCL", "points": walcl_pts},
         "tga": {"label": "财政部一般账户 (TGA)", "unit": "$B", "frequency": "weekly", "source": "FRED WTREGEN", "points": tga_pts},
         "rrp": {"label": "隔夜逆回购 (ON RRP)", "unit": "$B", "frequency": "daily", "source": "FRED RRPONTSYD", "points": rrp_pts},
+        "srf_daily": {"label": "纽约联储常备回购 (SRF)", "unit": "$B", "frequency": "daily", "source": "NY Fed Markets API + FRED RPONTSYD", "points": srf_pts},
         "hy_oas": {"label": "高收益债信用利差 (HY OAS)", "unit": "%", "frequency": "daily", "source": "FRED BAMLH0A0HYM2", "points": hy_oas_pts},
         "dxy": {"label": "美元指数 (DXY)", "unit": "pts", "frequency": "daily", "source": "Yahoo DX-Y.NYB", "points": yahoo_clean.get("DX-Y.NYB", [])},
         "vix": {"label": "恐慌指数 (VIX)", "unit": "pts", "frequency": "daily", "source": "Yahoo ^VIX", "points": yahoo_clean.get("^VIX", [])},
@@ -2058,7 +2352,6 @@ def run_pipeline(
     gold_pts_map = {k: v["points"] for k, v in gold_history.items()}
     crypto_pts_map = {k: v["points"] for k, v in crypto_history.items()}
 
-    thermometer = compute_thermometer(macro_pts_map, crypto_pts_map, config)
     equities_trend = compute_equities_trend(equities_pts_map)
     mstz_panel = compute_mstz_panel(crypto_pts_map, mstr_baseline, config)
 
@@ -2092,6 +2385,21 @@ def run_pipeline(
         "meetings": fomc_meetings,
     }
 
+    srf_summary = compute_srf_summary(srf_pts, rrp_pts, config)
+    macro_extra = {
+        "recessions": recession_bands,
+        "srf_summary": srf_summary,
+    }
+
+    thermometer = compute_thermometer(
+        macro_pts_map,
+        crypto_pts_map,
+        config,
+        fomc=fomc,
+        srf_summary=srf_summary,
+        matrix=matrix,
+    )
+
     # Build full metrics dictionary
     metric_specs: list[tuple[str, str, str, str, str, str, int | None]] = [
         # Macro
@@ -2099,6 +2407,7 @@ def run_pipeline(
         ("walcl", "macro", "美联储总资产 (WALCL)", "Fed 资产负债表总规模", "衡量基础流动性扩张/缩表节奏。", "10Y", 10),
         ("tga", "macro", "财政部一般账户 (TGA)", "美国财政部现金余额", "TGA 攀升等同抽水流动性，回落等同释放流动性。", "10Y", 10),
         ("rrp", "macro", "隔夜逆回购 (ON RRP)", "货币基金停泊美联储规模", "ON RRP 回落可缓冲 TGA 抽水与 QT 压力。", "10Y", 10),
+        ("srf_daily", "macro", "纽约联储常备回购 (SRF)", "Standing Repo Facility 每日操作规模", "平时趋近 $0B；叠加 RRP 枯竭出现 >$10B/$25B 脉冲，代表银行准备金逼近红线与短端美元融资吃紧。", "All", None),
         ("hy_oas", "macro", "高收益债信用利差", "ICE BofA US High Yield OAS", "流动性危机总报警器：<3.5% 顺风，突破 4.5% 强制降杠杆。", "10Y", 10),
         ("dxy", "macro", "美元指数 (DXY)", "美元兑一篮子货币强弱", "强美元压制黄金与加密资产估值，走弱则形成流动性顺风。", "10Y", 10),
         ("vix", "macro", "VIX 波动率指数", "标普 500 隐含波动率", "衡量股权市场避险与杠杆去化压力。", "10Y", 10),
@@ -2106,7 +2415,7 @@ def run_pipeline(
         ("us2y", "macro", "2 年期美债收益率", "政策利率路径预期锚", "通常领先美联储实际利率决议 1-2 个季度。", "10Y", 10),
         ("dff", "macro", "有效联邦基金利率", "当前隔夜政策基准利率", "与 DGS2 对比用于判断市场抢跑降息或加息幅度。", "10Y", 10),
         ("dgs2_minus_dff", "macro", "2Y 美债 - EFFR 利差", "利率市场抢跑利差", "深度负值代表债券市场抢跑定价未来降息周期。", "10Y", 10),
-        ("t10y2y", "macro", "10Y - 2Y 期限利差", "美债收益率曲线斜率", "由负转正陡峭化常伴随降息周期或衰退交易启动。", "10Y", 10),
+        ("t10y2y", "macro", "10Y - 2Y 期限利差", "美债收益率曲线斜率（含 1976 以来衰退阴影）", "由负转正陡峭化常伴随降息周期或衰退交易启动；灰色阴影为 NBER 官方美国经济衰退期。", "50Y", 50),
         ("nfci", "macro", "金融条件指数 (NFCI)", "芝加哥联储全美金融条件", "低于 0 代表整体金融条件宽松，大于 0 代表偏紧。", "10Y", 10),
         # Equities
         ("spy", "equities", "标普 500 (SPY)", "美股核心大盘趋势标杆", "结合 MA20/MA50/MA200 判断大盘多空排列。", "10Y", 10),
@@ -2175,6 +2484,7 @@ def run_pipeline(
         "matrix": matrix,
         "metrics": metrics,
         "fomc": fomc,
+        "macro_extra": macro_extra,
         "equities_trend": equities_trend,
         "crypto_extra": crypto_extra,
         "mstz_panel": mstz_panel,

@@ -29,12 +29,43 @@ export interface ThermometerComponent {
   signal: TrafficLight;
 }
 
+export interface ThermometerAdjustment {
+  id: string;
+  name: string;
+  penalty: number;
+  active: boolean;
+  value_display: string;
+  rule_summary: string;
+  signal: TrafficLight;
+}
+
 export interface ThermometerData {
   score: number;
+  base_score?: number;
+  penalty_total?: number;
   light: TrafficLight;
   regime_label: string;
   regime_advice: string;
   components: ThermometerComponent[];
+  adjustments?: ThermometerAdjustment[];
+}
+
+export interface SrfSummaryData {
+  latest_usd_b: number | null;
+  latest_date: string;
+  peak_5d_usd_b: number | null;
+  peak_10d_usd_b: number | null;
+  peak_20d_usd_b: number | null;
+  active_days_20d: number;
+  rrp_latest_usd_b: number | null;
+  rrp_depleted: boolean;
+  status_label: string;
+  status_tone: ToneColor;
+}
+
+export interface MacroExtra {
+  recessions: [string, string][];
+  srf_summary: SrfSummaryData;
 }
 
 export type MatrixAssetKey = 'equities' | 'gold' | 'crypto' | 'mstz';
@@ -156,6 +187,7 @@ export interface DashboardData {
   matrix: Record<MatrixAssetKey, MatrixCardData>;
   metrics: Record<string, MetricSnapshot>;
   fomc: FomcData;
+  macro_extra?: MacroExtra;
   equities_trend: EquitiesTrendRow[];
   crypto_extra: CryptoExtra;
   mstz_panel: MstzPanelData;
