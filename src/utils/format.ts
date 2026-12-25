@@ -14,8 +14,10 @@ export function formatValue(
   if (digits === undefined) {
     if (unit === 'x' || unit === 'ratio') {
       digits = abs >= 10 ? 2 : 3;
-    } else if (unit === '%' || unit === 'bps') {
-      digits = unit === 'bps' ? 0 : 2;
+    } else if (unit === '%' || unit === 'pp') {
+      digits = 2;
+    } else if (unit === 'bps') {
+      digits = 1;
     } else if (abs >= 10000) {
       digits = 0;
     } else if (abs >= 1000) {

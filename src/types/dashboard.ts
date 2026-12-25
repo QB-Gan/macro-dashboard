@@ -24,6 +24,7 @@ export interface ThermometerComponent {
   name: string;
   weight: number;
   score: number;
+  available?: boolean;
   value_display: string;
   rule_summary: string;
   signal: TrafficLight;
@@ -39,15 +40,111 @@ export interface ThermometerAdjustment {
   signal: TrafficLight;
 }
 
+export interface ThermometerDriver {
+  id: string;
+  name: string;
+  pillar: string;
+  value_display: string;
+  weight_pct: number;
+  z_score: number;
+  percentile_5y: number | null;
+  impact: number;
+  direction: 'tightening' | 'easing' | 'neutral';
+}
+
 export interface ThermometerData {
   score: number;
   base_score?: number;
   penalty_total?: number;
+  capped_by_guardrail?: boolean;
+  guardrail_reason?: string | null;
+  score_change_5d?: number | null;
+  score_change_20d?: number | null;
+  momentum_label?: string;
+  coverage_active?: number;
+  coverage_total?: number;
   light: TrafficLight;
   regime_label: string;
   regime_advice: string;
   components: ThermometerComponent[];
   adjustments?: ThermometerAdjustment[];
+  top_drivers?: ThermometerDriver[];
+}
+
+export interface LiquidityLensData {
+  quantity: {
+    status_label: string;
+    tone: ToneColor;
+    score: number | null;
+    walcl_6m_usd_b: number | null;
+    reserve_buffer_pct: number | null;
+    bank_reserves_usd_b: number | null;
+    rrp_usd_b: number | null;
+    rrp_depleted: boolean;
+    srf_nonzero_90d_pct: number;
+    summary: string;
+  };
+  price: {
+    status_label: string;
+    tone: ToneColor;
+    effr_pct: number | null;
+    spread_2y_effr_bps: number | null;
+    tips_10y_pct: number | null;
+    us10y_pct: number | null;
+    next_hike_prob_pct: number | null;
+    curve_10y2y_bps: number | null;
+    summary: string;
+  };
+  structure: {
+    status_label: string;
+    tone: ToneColor;
+    sofr_iorb_bps: number | null;
+    sofr_tail_bps: number | null;
+    bank_cash_buffer_pct: number | null;
+    bank_cash_tiering_pp: number | null;
+    tga_usd_b: number | null;
+    tga_rrp_6m_flow_usd_b: number | null;
+    bills_share_pct: number | null;
+    cp_tbill_bps: number | null;
+    hy_oas_pct: number | null;
+    summary: string;
+  };
+  synthesis: {
+    structural_stance: 'easing' | 'neutral' | 'tightening';
+    tactical_pulse: 'injecting' | 'neutral' | 'draining';
+    structural_label: string;
+    tactical_label: string;
+    walcl_6m_usd_b: number | null;
+    tactical_6m_usd_b: number | null;
+    cell_label: string;
+    summary: string;
+  };
+}
+
+export interface RegimeBacktestStat {
+  n: number;
+  avg_20d_pct: number | null;
+  win_20d_pct: number | null;
+  avg_60d_pct: number | null;
+}
+
+export interface AssetBacktestRow {
+  symbol: string;
+  label: string;
+  corr_90d: number | null;
+  corr_270d: number | null;
+  regimes: {
+    green: RegimeBacktestStat;
+    yellow: RegimeBacktestStat;
+    red: RegimeBacktestStat;
+  };
+}
+
+export interface CrossAssetBacktestData {
+  window_start: string;
+  window_end: string;
+  sample_points: number;
+  assets: AssetBacktestRow[];
 }
 
 export interface SrfSummaryData {
@@ -57,8 +154,13 @@ export interface SrfSummaryData {
   peak_10d_usd_b: number | null;
   peak_20d_usd_b: number | null;
   active_days_20d: number;
+  nonzero_days_90d?: number;
+  nonzero_ratio_90d_pct?: number;
   rrp_latest_usd_b: number | null;
   rrp_depleted: boolean;
+  sofr_iorb_bps?: number | null;
+  reserve_buffer_pct?: number | null;
+  bank_cash_buffer_pct?: number | null;
   status_label: string;
   status_tone: ToneColor;
 }
@@ -177,13 +279,17 @@ export interface MstzPanelData {
 }
 
 export interface DashboardData {
+  schema_version?: string;
   generated_at: string;
   data_status: {
     ok_sources: string[];
     warnings: string[];
+    stale_sources?: string[];
     is_demo?: boolean;
   };
   thermometer: ThermometerData;
+  liquidity_lens?: LiquidityLensData;
+  cross_asset_backtest?: CrossAssetBacktestData;
   matrix: Record<MatrixAssetKey, MatrixCardData>;
   metrics: Record<string, MetricSnapshot>;
   fomc: FomcData;

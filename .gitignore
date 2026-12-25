@@ -8,3 +8,9 @@ dist/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Personal investment knowledge base & local agent customizations (private, never commit)
+investment-kb/
+.agents/
+GEMINI.md
+

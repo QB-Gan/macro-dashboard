@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchAllHistories,
   fetchDashboardSnapshot,
@@ -33,6 +33,10 @@ export function useDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<LiveRefreshState>(INITIAL_LIVE_STATE);
 
+  // Track loaded/in-flight modules outside React state updaters (StrictMode-safe!)
+  const loadedRef = useRef<Set<ModuleId>>(new Set());
+  const inflightRef = useRef<Map<ModuleId, Promise<void>>>(new Map());
+
   const loadSnapshot = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -55,20 +59,37 @@ export function useDashboard() {
   }, [loadSnapshot]);
 
   const ensureModuleHistory = useCallback(async (module: ModuleId) => {
-    setHistories((prev) => {
-      if (prev[module]) return prev;
-      void fetchHistoryModule(module)
-        .then((file) => {
+    if (loadedRef.current.has(module)) return;
+    const existing = inflightRef.current.get(module);
+    if (existing) {
+      await existing;
+      return;
+    }
+    const task = fetchHistoryModule(module)
+      .then((file) => {
+        if (Object.keys(file).length > 0) {
+          loadedRef.current.add(module);
           setHistories((curr) => ({ ...curr, [module]: file }));
-        })
-        .catch(() => undefined);
-      return prev;
-    });
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        inflightRef.current.delete(module);
+      });
+    inflightRef.current.set(module, task);
+    await task;
   }, []);
 
   const ensureAllHistories = useCallback(async () => {
+    const allModules: ModuleId[] = ['macro', 'equities', 'gold', 'crypto'];
+    if (allModules.every((m) => loadedRef.current.has(m))) return;
     const all = await fetchAllHistories();
-    setHistories(all);
+    allModules.forEach((m) => {
+      if (Object.keys(all[m]).length > 0) {
+        loadedRef.current.add(m);
+      }
+    });
+    setHistories((prev) => ({ ...prev, ...all }));
   }, []);
 
   const triggerLiveRefresh = useCallback(async () => {

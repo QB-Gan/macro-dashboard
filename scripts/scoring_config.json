@@ -1,12 +1,12 @@
 {
-  "version": "1.1.0",
-  "description": "Transparent scoring weights, overlay stress penalties, and trend-aware rules for the Macro Liquidity & Industry Cycle Trend-Following Dashboard.",
+  "version": "2.0.0",
+  "description": "Macro + Micro USD Liquidity Dual-Layer Scoring Config (v2.0): regime-relative percentiles/z-scores, bank reserve & cash buffers, SOFR-IORB/SRF persistence plumbing, real-rate/policy-path regime, and non-masking missing-data renormalization.",
   "thermometer": {
     "weights": {
-      "net_liquidity": 0.35,
-      "hy_oas": 0.25,
-      "dxy_us10y": 0.20,
-      "stablecoin_vix": 0.20
+      "reserves_quantity": 0.25,
+      "micro_plumbing": 0.25,
+      "rates_dollar": 0.25,
+      "credit_risk": 0.25
     },
     "lights": {
       "green_min": 65,
@@ -15,61 +15,86 @@
     "regime_labels": {
       "green": {
         "label": "流动性扩张顺风",
-        "advice": "宏观总闸开启，流动性处于扩张顺风，仅围绕已站稳均线的右侧多头主线顺势布局。"
+        "advice": "宏观与微观美元流动性同步扩张，银行缓冲充裕且融资管道顺畅，围绕右侧多头主线顺势布局。"
       },
       "yellow": {
         "label": "流动性中性分化",
-        "advice": "宏观流动性方向中性分化，严控杠杆与仓位，仅关注右侧多头板块，回避空头下跌标的。"
+        "advice": "宏观总量与微观融资/利率出现方向分化，严控杠杆与总仓位，仅聚焦右侧多头标的，回避空头破位资产。"
       },
       "red": {
-        "label": "流动性收紧警戒",
-        "advice": "宏观流动性收紧或前瞻紧缩压力显著，优先现金防守与降杠杆，严禁逆势左侧抄底空头资产。"
+        "label": "流动性紧缩警戒",
+        "advice": "宏观利率压制与微观美元融资管道同步趋紧（高实际利率 / 缓冲偏薄 / 信用走阔），优先美元现金与短债防守、严格降杠杆，严禁逆势左侧抄底空头资产。"
       }
     },
     "overlays": {
       "policy_expectation": {
-        "spread_warn": 0.35,
-        "spread_severe": 0.75,
+        "spread_warn": 0.25,
+        "spread_severe": 0.65,
         "hike_prob_warn": 50.0,
         "hike_prob_severe": 80.0,
-        "max_penalty": 10.0
+        "tips_tight_level": 2.35,
+        "tips_severe_level": 2.75,
+        "max_penalty": 5.5
       },
-      "srf_stress": {
-        "lookback_days": 10,
-        "peak_warn_usd_b": 10.0,
-        "peak_severe_usd_b": 25.0,
+      "plumbing_fragility": {
+        "srf_peak_20d_warn_usd_b": 10.0,
+        "srf_peak_20d_severe_usd_b": 25.0,
+        "srf_nonzero_90d_warn_pct": 6.0,
+        "srf_nonzero_90d_severe_pct": 12.0,
+        "sofr_iorb_warn_bps": -1.0,
+        "sofr_iorb_severe_bps": 2.0,
         "rrp_depleted_usd_b": 50.0,
-        "max_penalty": 10.0
+        "reserve_buffer_thin_pct": 12.2,
+        "reserve_buffer_scarce_pct": 11.2,
+        "max_penalty": 5.5
       }
     },
+    "guardrails": {
+      "min_red_pillars_for_cap": 3,
+      "structural_tight_cap": 32.0,
+      "fragile_squeeze_reserve_pct": 12.0,
+      "fragile_squeeze_tips_pct": 2.5,
+      "fragile_squeeze_spread_2y_effr": 0.35
+    },
     "rules": {
-      "net_liquidity": {
-        "weight_4w_mom": 0.60,
-        "weight_13w_mom": 0.40,
+      "reserves_quantity": {
         "pct_4w_bull": 2.5,
         "pct_4w_bear": -2.5,
         "pct_13w_bull": 5.0,
-        "pct_13w_bear": -5.0
+        "pct_13w_bear": -5.0,
+        "reserve_buffer_ample": 14.5,
+        "reserve_buffer_scarce": 11.0,
+        "rrp_depleted_usd_b": 50.0,
+        "rrp_depleted_score_cap": 45.0
       },
-      "hy_oas": {
-        "level_very_loose": 2.8,
-        "level_loose": 3.5,
-        "level_neutral": 4.5,
-        "level_tight": 5.5,
-        "change_4w_penalty_scale": 25.0
+      "micro_plumbing": {
+        "sofr_iorb_loose_bps": -8.0,
+        "sofr_iorb_tight_bps": 2.0,
+        "bank_cash_ample_pct": 14.5,
+        "bank_cash_thin_pct": 11.5,
+        "srf_90d_calm_pct": 1.0,
+        "srf_90d_stress_pct": 12.0,
+        "cp_tbill_calm_bps": 10.0,
+        "cp_tbill_stress_bps": 40.0
       },
-      "dxy_us10y": {
-        "dxy_weight": 0.50,
-        "us10y_weight": 0.50,
-        "dxy_4w_bull": -2.5,
-        "dxy_4w_bear": 2.5,
+      "rates_dollar": {
+        "tips_loose": 1.25,
+        "tips_tight": 2.65,
         "us10y_low": 3.75,
         "us10y_high": 4.85,
-        "us10y_4w_penalty_scale": 35.0
+        "dxy_low": 98.0,
+        "dxy_high": 106.0,
+        "dxy_4w_bull": -2.5,
+        "dxy_4w_bear": 2.5,
+        "spread_2y_effr_dovish": -0.4,
+        "spread_2y_effr_hawkish": 0.65
       },
-      "stablecoin_vix": {
-        "stablecoin_weight": 0.55,
-        "vix_weight": 0.45,
+      "credit_risk": {
+        "hy_very_loose": 2.8,
+        "hy_loose": 3.3,
+        "hy_neutral": 4.2,
+        "hy_tight": 5.2,
+        "hy_change_4w_penalty_scale": 25.0,
         "stablecoin_30d_bull": 4.0,
         "stablecoin_30d_bear": -2.0,
         "vix_calm": 13.0,

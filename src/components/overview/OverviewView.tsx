@@ -9,6 +9,8 @@ import {
 } from '../../types/dashboard';
 import { MetricChartCard } from '../common/MetricChartCard';
 import { AssetMatrix } from './AssetMatrix';
+import { LiquidityBacktestPanel } from './LiquidityBacktestPanel';
+import { LiquidityLensPanel } from './LiquidityLensPanel';
 import { ThermometerBanner } from './ThermometerBanner';
 
 interface OverviewViewProps {
@@ -34,6 +36,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   return (
     <div className="space-y-5">
       <ThermometerBanner thermometer={dashboard.thermometer} />
+
+      {dashboard.liquidity_lens && (
+        <LiquidityLensPanel lens={dashboard.liquidity_lens} />
+      )}
+
+      <LiquidityBacktestPanel
+        macroHistory={macroHist}
+        backtest={dashboard.cross_asset_backtest}
+        isDark={isDark}
+      />
 
       <AssetMatrix matrix={dashboard.matrix} onNavigate={onNavigate} />
 

@@ -46,10 +46,17 @@ const MODULE_LABELS: Record<ModuleId, string> = {
 
 const PRESETS: PresetConfig[] = [
   {
-    label: '净流动性 vs SPY',
-    leftId: 'macro:net_liquidity',
+    label: '流动性温度计 v2.0 vs SPY',
+    leftId: 'macro:liq_score_total',
     rightId: 'equities:spy',
     invertRight: false,
+    timeframe: '3Y',
+  },
+  {
+    label: 'SOFR−IORB vs 准备金缓冲(倒序)',
+    leftId: 'macro:sofr_iorb_spread',
+    rightId: 'macro:reserve_buffer',
+    invertRight: true,
     timeframe: '3Y',
   },
   {
@@ -81,11 +88,11 @@ const PRESETS: PresetConfig[] = [
     timeframe: '1Y',
   },
   {
-    label: 'SRF 常备回购 vs ON RRP',
-    leftId: 'macro:srf_daily',
+    label: 'Daily TGA vs ON RRP',
+    leftId: 'macro:tga',
     rightId: 'macro:rrp',
     invertRight: false,
-    timeframe: '1Y',
+    timeframe: '3Y',
   },
   {
     label: '10Y-2Y 利差 vs SPY',

@@ -126,6 +126,97 @@ export const MacroView: React.FC<MacroViewProps> = ({
         </div>
       </div>
 
+      {/* Micro USD Funding Plumbing Section (v2.0) */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            微观美元融资管道与银行缓冲 (Micro Plumbing)
+          </h3>
+          <span className="font-mono text-[11px] text-slate-400">
+            直连纽约联储 Markets API + 美联储 H.4.1 / H.8 / H.15 + 美国财政部 DTS
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+          <div className="xl:col-span-6">
+            <MetricChartCard
+              metric={m.sofr_iorb_spread}
+              series={macro?.sofr_iorb_spread}
+              isDark={isDark}
+              defaultExpandedMobile
+              defaultTimeframe="1Y"
+              lineColor="#f43f5e"
+              inverseDeltaColor
+              heightClass="h-60 sm:h-64"
+              referenceLines={[
+                { value: 0, label: '穿透 IORB 上限 (0 bp)', color: '#f43f5e' },
+                { value: -5, label: '宽松基准 (-5 bp)', color: '#10b981' },
+              ]}
+            />
+          </div>
+
+          <div className="xl:col-span-6">
+            <MetricChartCard
+              metric={m.reserve_buffer}
+              series={macro?.reserve_buffer}
+              isDark={isDark}
+              defaultExpandedMobile
+              defaultTimeframe="3Y"
+              lineColor="#06b6d4"
+              heightClass="h-60 sm:h-64"
+              referenceLines={[
+                { value: 12, label: '稀缺准备金警戒线 12%', color: '#f43f5e' },
+                { value: 14, label: '充裕区 14%', color: '#10b981' },
+              ]}
+              overlay={
+                macro?.bank_cash_buffer
+                  ? {
+                      name: '商业银行现金缓冲 %',
+                      series: macro.bank_cash_buffer,
+                      unit: '%',
+                      color: '#f59e0b',
+                      sameAxis: true,
+                    }
+                  : null
+              }
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <MetricChartCard
+            metric={m.tga}
+            series={macro?.tga}
+            isDark={isDark}
+            defaultTimeframe="1Y"
+            lineColor="#f59e0b"
+            inverseDeltaColor
+          />
+          <MetricChartCard
+            metric={m.bills_share}
+            series={macro?.bills_share}
+            isDark={isDark}
+            defaultTimeframe="5Y"
+            lineColor="#8b5cf6"
+            inverseDeltaColor
+            referenceLines={[
+              { value: 20, label: 'TBAC 建议上限 20%', color: '#f59e0b' },
+            ]}
+          />
+          <MetricChartCard
+            metric={m.cp_tbill_spread}
+            series={macro?.cp_tbill_spread}
+            isDark={isDark}
+            defaultTimeframe="3Y"
+            lineColor="#0ea5e9"
+            inverseDeltaColor
+            referenceLines={[
+              { value: 25, label: '商票摩擦警戒 25bp', color: '#f43f5e' },
+            ]}
+          />
+        </div>
+      </div>
+
       {/* Featured Row: 10Y-2Y Treasury Spread (50Y + NBER Recession) + NY Fed SRF Daily Repo */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="xl:col-span-6">
@@ -166,29 +257,52 @@ export const MacroView: React.FC<MacroViewProps> = ({
             ]}
             extraFooter={
               dashboard.macro_extra?.srf_summary ? (
-                <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-[#0e141f]">
+                <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-[#0e141f] sm:grid-cols-4">
                   <div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      近 10 日峰值
+                      近 20 日峰值
                     </div>
                     <div
                       className={`mt-0.5 font-mono text-xs font-bold tabular-nums ${
-                        (dashboard.macro_extra.srf_summary.peak_10d_usd_b ?? 0) >= 25
+                        (dashboard.macro_extra.srf_summary.peak_20d_usd_b ?? 0) >= 25
                           ? 'text-rose-500'
-                          : (dashboard.macro_extra.srf_summary.peak_10d_usd_b ?? 0) >= 10
+                          : (dashboard.macro_extra.srf_summary.peak_20d_usd_b ?? 0) >= 10
                           ? 'text-amber-500'
                           : 'text-slate-900 dark:text-white'
                       }`}
                     >
-                      {formatValue(dashboard.macro_extra.srf_summary.peak_10d_usd_b, '$B')}
+                      {formatValue(dashboard.macro_extra.srf_summary.peak_20d_usd_b, '$B')}
                     </div>
                   </div>
                   <div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      近 20 日放量天数
+                      90D 非零活跃
                     </div>
-                    <div className="mt-0.5 font-mono text-xs font-bold text-slate-900 tabular-nums dark:text-white">
-                      {dashboard.macro_extra.srf_summary.active_days_20d} 天 (&ge;$1B)
+                    <div
+                      className={`mt-0.5 font-mono text-xs font-bold tabular-nums ${
+                        (dashboard.macro_extra.srf_summary.nonzero_ratio_90d_pct ?? 0) >= 6
+                          ? 'text-amber-500'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {(dashboard.macro_extra.srf_summary.nonzero_ratio_90d_pct ?? 0).toFixed(1)}% ({dashboard.macro_extra.srf_summary.nonzero_days_90d ?? 0}天)
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      SOFR − IORB
+                    </div>
+                    <div
+                      className={`mt-0.5 font-mono text-xs font-bold tabular-nums ${
+                        (dashboard.macro_extra.srf_summary.sofr_iorb_bps ?? -99) >= 0
+                          ? 'text-rose-500'
+                          : 'text-emerald-500'
+                      }`}
+                    >
+                      {dashboard.macro_extra.srf_summary.sofr_iorb_bps !== null &&
+                      dashboard.macro_extra.srf_summary.sofr_iorb_bps !== undefined
+                        ? `${dashboard.macro_extra.srf_summary.sofr_iorb_bps >= 0 ? '+' : ''}${dashboard.macro_extra.srf_summary.sofr_iorb_bps.toFixed(1)} bp`
+                        : '--'}
                     </div>
                   </div>
                   <div>

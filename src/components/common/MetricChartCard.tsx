@@ -498,24 +498,41 @@ export const MetricChartCard: React.FC<MetricChartCardProps> = ({
 
         {metric && (
           <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
-            <span className="text-slate-500 dark:text-slate-400">
-              1D{' '}
-              <span className={getDeltaTextColor(metric.change_1d, inverseDeltaColor)}>
-                {formatDelta(metric.change_1d, unit === '$B' ? '$B' : '%')}
-              </span>
-            </span>
-            <span className="text-slate-500 dark:text-slate-400">
-              4W{' '}
-              <span className={getDeltaTextColor(metric.change_4w, inverseDeltaColor)}>
-                {formatDelta(metric.change_4w, unit === '$B' ? '$B' : '%')}
-              </span>
-            </span>
-            <span className="text-slate-500 dark:text-slate-400">
-              13W{' '}
-              <span className={getDeltaTextColor(metric.change_13w, inverseDeltaColor)}>
-                {formatDelta(metric.change_13w, unit === '$B' ? '$B' : '%')}
-              </span>
-            </span>
+            {(() => {
+              const deltaUnit =
+                unit === '$B'
+                  ? '$B'
+                  : unit === 'bps'
+                  ? 'bp'
+                  : unit === 'pp'
+                  ? 'pp'
+                  : unit === 'idx'
+                  ? ''
+                  : '%';
+              const dec = unit === 'bps' ? 1 : 2;
+              return (
+                <>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    1D{' '}
+                    <span className={getDeltaTextColor(metric.change_1d, inverseDeltaColor)}>
+                      {formatDelta(metric.change_1d, deltaUnit, dec)}
+                    </span>
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    4W{' '}
+                    <span className={getDeltaTextColor(metric.change_4w, inverseDeltaColor)}>
+                      {formatDelta(metric.change_4w, deltaUnit, dec)}
+                    </span>
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400">
+                    13W{' '}
+                    <span className={getDeltaTextColor(metric.change_13w, inverseDeltaColor)}>
+                      {formatDelta(metric.change_13w, deltaUnit, dec)}
+                    </span>
+                  </span>
+                </>
+              );
+            })()}
           </div>
         )}
       </div>

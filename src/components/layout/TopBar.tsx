@@ -168,6 +168,23 @@ export const TopBar: React.FC<TopBarProps> = ({
                         ))}
                       </div>
                     </div>
+                    {(status.stale_sources?.length ?? 0) > 0 && (
+                      <div>
+                        <div className="mb-1 text-[11px] font-medium text-cyan-600 dark:text-cyan-400">
+                          快照延续保留 ({status.stale_sources?.length})
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {status.stale_sources?.map((s) => (
+                            <span
+                              key={s}
+                              className="rounded bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] text-cyan-700 dark:text-cyan-300"
+                            >
+                              {s}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     {hasWarnings && (
                       <div>
                         <div className="mb-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">

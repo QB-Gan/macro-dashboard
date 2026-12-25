@@ -46,7 +46,9 @@ export async function fetchHistoryModule(
     12000,
     force
   );
-  historyCache.set(module, data);
+  if (Object.keys(data).length > 0) {
+    historyCache.set(module, data);
+  }
   return data;
 }
 
@@ -140,8 +142,19 @@ function parseYesProbability(market: PolymarketMarket): number | null {
       typeof market.outcomePrices === 'string'
         ? (JSON.parse(market.outcomePrices) as string[])
         : market.outcomePrices;
+    const rawOutcomes =
+      typeof market.outcomes === 'string'
+        ? (JSON.parse(market.outcomes) as string[])
+        : market.outcomes;
     if (!Array.isArray(rawPrices) || rawPrices.length === 0) return null;
-    const yesProb = Number(rawPrices[0]);
+    let idx = 0;
+    if (Array.isArray(rawOutcomes)) {
+      const yesIdx = rawOutcomes.findIndex((o) => String(o).toLowerCase() === 'yes');
+      if (yesIdx !== -1 && yesIdx < rawPrices.length) {
+        idx = yesIdx;
+      }
+    }
+    const yesProb = Number(rawPrices[idx]);
     if (!Number.isFinite(yesProb)) return null;
     return Number((yesProb * 100).toFixed(1));
   } catch {
@@ -218,33 +231,46 @@ export async function runClientLiveRefresh(): Promise<Partial<LiveRefreshState>>
     const nowIso = new Date().toISOString();
     const fomcEvents = polyRes.value
       .filter((ev) => {
-        const title = (ev.title ?? '').toLowerCase();
+        const title = `${ev.title ?? ''} ${ev.slug ?? ''}`.toLowerCase();
         const isFed =
           title.includes('fed') &&
           (title.includes('interest rate') ||
             title.includes('fomc') ||
+            title.includes('rate decision') ||
             title.includes('decision'));
+        const isNoise =
+          title.includes('chair') ||
+          title.includes('nominate') ||
+          title.includes('fired') ||
+          title.includes('how many') ||
+          title.includes('emergency') ||
+          title.includes('decisions');
         const notExpired = !ev.endDate || ev.endDate >= nowIso;
-        return isFed && notExpired && Array.isArray(ev.markets) && ev.markets.length > 0;
+        return isFed && !isNoise && notExpired && Array.isArray(ev.markets) && ev.markets.length > 0;
       })
       .sort((a, b) => (a.endDate ?? '').localeCompare(b.endDate ?? ''))
       .slice(0, 2);
 
     const parsedMeetings: FomcMeeting[] = fomcEvents
       .map((ev) => {
-        const outcomes: FomcOutcome[] = (ev.markets ?? [])
-          .map((m) => {
-            const raw = m.groupItemTitle || m.question || '';
-            const prob = parseYesProbability(m);
-            if (!raw || prob === null) return null;
-            return {
-              label: translateFomcOutcomeLabel(raw),
-              raw_label: raw,
-              probability: prob,
-            };
-          })
-          .filter((o): o is FomcOutcome => o !== null)
-          .sort((a, b) => b.probability - a.probability);
+        const merged = new Map<string, FomcOutcome>();
+        for (const m of ev.markets ?? []) {
+          if (m.closed) continue;
+          const raw = m.groupItemTitle || m.question || '';
+          const prob = parseYesProbability(m);
+          if (!raw || prob === null) continue;
+          const label = translateFomcOutcomeLabel(raw);
+          const prev = merged.get(label);
+          if (prev) {
+            prev.probability = Number((prev.probability + prob).toFixed(1));
+            prev.raw_label = `${prev.raw_label} / ${raw}`;
+          } else {
+            merged.set(label, { label, raw_label: raw, probability: prob });
+          }
+        }
+        const outcomes = Array.from(merged.values()).sort(
+          (a, b) => b.probability - a.probability
+        );
 
         return {
           title: ev.title ?? 'FOMC Rate Decision',
